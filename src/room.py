@@ -12,6 +12,7 @@ once struck; the rest hold open only while a body stands on them. Loaded once at
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -20,6 +21,15 @@ from enemy import EnemySpec   # the sentry's tuning is loaded from room data too
 # data/ sits next to src/, both under the repo root.
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 DEFAULT_ROOM = DATA_DIR / "room01.json"
+
+# The campaign: the ordered list of room files the game plays through. Adding a room is a data
+# change -- drop a roomNN.json in data/ and list it here; no gameplay code has to change.
+ROOM_FILES = ["room01.json", "room02.json", "room03.json", "room04.json"]
+
+
+def room_sequence() -> list[Path]:
+    """The campaign rooms as paths, in play order."""
+    return [DATA_DIR / name for name in ROOM_FILES]
 
 
 @dataclass(frozen=True)
@@ -45,15 +55,35 @@ class Room:
     door_cells: dict = field(default_factory=dict)    # (c, r) -> plate id that opens it
     latched: frozenset = frozenset()                  # plate ids whose doors latch open
 
-    # --- CP4: the room's sentry, if it has one (None => no enemy in this room) ---
-    enemy: EnemySpec | None = None
+    # --- pulsing hazards: spike tiles that cycle safe <-> lethal on a fixed cadence ---
+    # Lethal is a pure function of the take's tick, so replays stay deterministic. A cell marked
+    # with a digit 1-9 in the grid belongs to that phase group; the group's tick offset comes from
+    # the "pulse" block. pulse_period <= 0 disables them (the tiles then read as plain floor).
+    pulse_cells: frozenset = frozenset()              # every pulsing tile
+    pulse_phase: dict = field(default_factory=dict)   # (c, r) -> tick offset within the cycle
+    pulse_period: int = 0                             # full cycle length in ticks
+    pulse_on: int = 0                                # ticks per cycle the spikes are up (lethal)
+
+    # --- shifting walls: tiles that cycle open (floor) <-> solid (wall) on a fixed cadence. Like the
+    # pulse, solidity is a pure function of the take's tick, so replays stay deterministic -- but a
+    # shift cell BLOCKS movement when up, it is not lethal. Drives the "shifting maze". Cells come from
+    # a "shift" block in the room data ([[c, r, phase_offset], ...]); period <= 0 disables them.
+    shift_cells: frozenset = frozenset()
+    shift_phase: dict = field(default_factory=dict)   # (c, r) -> tick offset within the cycle
+    shift_period: int = 0
+    shift_on: int = 0                                 # ticks per cycle the wall is up (solid)
+
+    # --- CP4: the room's sentries. A room may have zero, one, or several. ---
+    enemies: tuple = ()
+
+    @property
+    def enemy(self) -> EnemySpec | None:
+        """The first sentry, or None. Kept for single-sentry callers (and the balance tool)."""
+        return self.enemies[0] if self.enemies else None
 
 
-def _load_enemy(d: dict) -> EnemySpec | None:
-    """Build an EnemySpec from the optional "enemy" block of a room file, or None if absent."""
-    if "enemy" not in d:
-        return None
-    e = d["enemy"]
+def _load_enemy_spec(e: dict) -> EnemySpec:
+    """Build one EnemySpec from an enemy block."""
     return EnemySpec(
         spawn_x=float(e["spawn_x"]),
         spawn_y=float(e["spawn_y"]),
@@ -64,7 +94,19 @@ def _load_enemy(d: dict) -> EnemySpec | None:
         lose_radius=float(e["lose_radius"]),
         give_up_ticks=int(e["give_up_ticks"]),
         waypoints=[(float(p[0]), float(p[1])) for p in e["waypoints"]],
+        # optional sight cone, authored in degrees (full width). Omitted => 360 => omnidirectional,
+        # so older rooms are unchanged. Stored as a half-angle in radians for the dot-product test.
+        vision_half_angle=math.radians(float(e.get("vision_cone_deg", 360.0)) / 2.0),
     )
+
+
+def _load_enemies(d: dict) -> tuple:
+    """Load the room's sentries: an "enemies" list (several), a single "enemy" block, or none."""
+    if "enemies" in d:
+        return tuple(_load_enemy_spec(e) for e in d["enemies"])
+    if "enemy" in d:
+        return (_load_enemy_spec(d["enemy"]),)
+    return ()
 
 
 def load_room(path: Path = DEFAULT_ROOM) -> Room:
@@ -86,6 +128,7 @@ def load_room(path: Path = DEFAULT_ROOM) -> Room:
     exit_cells: set = set()
     plates: dict = {}
     door_cells: dict = {}
+    pulse_by_group: dict = {}   # digit char -> list of cells in that phase group
     spawn = None
 
     for r, line in enumerate(grid):
@@ -99,11 +142,40 @@ def load_room(path: Path = DEFAULT_ROOM) -> Room:
                 exit_cells.add(cell)
             elif ch == "S":
                 spawn = cell
+            elif ch.isdigit():
+                pulse_by_group.setdefault(ch, []).append(cell)
             elif ch.islower() and ch.isalpha():
                 plates.setdefault(ch, []).append(cell)
             elif ch.isupper() and ch.isalpha():
                 door_cells[cell] = ch.lower()
             # "." or " " is floor: nothing to record
+
+    # pulsing-hazard config: a "pulse" block gives the cycle length, how long the spikes stay up,
+    # and a per-group tick offset so different lanes fire out of phase.
+    pulse_cfg = d.get("pulse", {})
+    pulse_period = int(pulse_cfg.get("period", 0))
+    pulse_on = int(pulse_cfg.get("on", 0))
+    phases = pulse_cfg.get("phases", {})
+    pulse_phase: dict = {}
+    pulse_cells: set = set()
+    for grp, cells in pulse_by_group.items():
+        off = int(phases.get(grp, 0))
+        for cell in cells:
+            pulse_phase[cell] = off
+            pulse_cells.add(cell)
+
+    # shifting-wall config: a "shift" block gives the cadence and the cells, each with its own phase
+    # offset so different passages open and close out of step. A cell is solid for the first
+    # `shift_on` ticks of each `shift_period`-tick cycle (plus its offset), and open floor otherwise.
+    shift_cfg = d.get("shift", {})
+    shift_period = int(shift_cfg.get("period", 0))
+    shift_on = int(shift_cfg.get("on", 0))
+    shift_phase: dict = {}
+    shift_cells: set = set()
+    for entry in shift_cfg.get("cells", []):
+        sc_, sr_, off = int(entry[0]), int(entry[1]), int(entry[2])
+        shift_cells.add((sc_, sr_))
+        shift_phase[(sc_, sr_)] = off
 
     if spawn is None:
         raise ValueError(f"{path.name}: grid has no spawn 'S'")
@@ -130,5 +202,13 @@ def load_room(path: Path = DEFAULT_ROOM) -> Room:
         plates={pid: list(cells) for pid, cells in plates.items()},
         door_cells=door_cells,
         latched=frozenset(d.get("latched", [])),
-        enemy=_load_enemy(d),
+        pulse_cells=frozenset(pulse_cells),
+        pulse_phase=pulse_phase,
+        pulse_period=pulse_period,
+        pulse_on=pulse_on,
+        shift_cells=frozenset(shift_cells),
+        shift_phase=shift_phase,
+        shift_period=shift_period,
+        shift_on=shift_on,
+        enemies=_load_enemies(d),
     )

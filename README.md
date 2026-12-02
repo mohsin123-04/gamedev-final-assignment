@@ -64,10 +64,14 @@ Checkpoint 5 (Balancing). This sits on top of the CP2 skeleton: entities are dat
 collection, there's a `PLAYING` / `PAUSED` / `ROOM_SOLVED` state machine, and the loop keeps a
 fixed timestep with update and render kept separate. What's in so far:
 
-- Data-driven behaviour. The room is a tile grid plus a few tuning numbers in
-  [`data/room01.json`](data/room01.json), read at boot by [`src/room.py`](src/room.py). Change a
-  value like `player_speed`, `take_limit` or `enemy.detect_radius`, or edit the level `grid`, and
-  the game behaves differently without any code change. See [`data/README.md`](data/README.md).
+- Data-driven behaviour. A room is a tile grid plus a few tuning numbers in a data file
+  (e.g. [`data/room01.json`](data/room01.json)), read at boot by [`src/room.py`](src/room.py).
+  Change a value like `player_speed`, `take_limit` or `enemy.detect_radius`, or edit the level
+  `grid`, and the game behaves differently without any code change. See
+  [`data/README.md`](data/README.md).
+- Two rooms, as data. The game plays [`data/room01.json`](data/room01.json) then advances into the
+  harder [`data/room02.json`](data/room02.json) ("The Gauntlet"); solve the last room and it loops
+  back. Adding a room is a data change: drop in a `roomNN.json` and list it in `room.ROOM_FILES`.
 - Assets loaded at boot. The player texture and the two sound effects load once in
   [`src/assets.py`](src/assets.py) before the loop starts, not when they're first used. See
   [`assets/README.md`](assets/README.md). I made all three myself with

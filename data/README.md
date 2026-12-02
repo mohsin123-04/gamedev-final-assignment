@@ -3,6 +3,19 @@
 Tuning and level values that get loaded at runtime instead of being hardcoded. `src/room.py`
 (`load_room`) reads them once at boot and hands back a `Room`.
 
+## The rooms (a campaign)
+
+There is more than one room, and the list of them is data too. `src/room.py` holds `ROOM_FILES`,
+the ordered sequence the game plays through: `room01.json` then `room02.json`. Solve a room and the
+game advances to the next; solve the last and it loops back to the first. **Adding a room is a data
+change**: write a `roomNN.json` in the same format and add its name to `ROOM_FILES`.
+
+- `room01.json`: "Antechamber", the first room.
+- `room02.json`: "The Gauntlet", a deliberately harder variant; the sentry is faster, sees
+  further, and chases *above* player speed (so it can't be outrun), while the take limit stays the
+  same. The difficulty is in routing past it, not in scarcer takes. The evidence is in
+  [`../docs/cp5-balance.md`](../docs/cp5-balance.md).
+
 ## `room01.json`
 
 A room is a tile grid (the level layout) plus some tuning numbers. Both are data, so you can edit
@@ -22,7 +35,7 @@ body's hitbox), and `latched` (which plates stay down once you step on them).
 ### The level is the grid
 
 `grid` is a list of strings that all have to be the same length. Each character is one tile. This
-is what replaced the old `exit_x` number from CP3 — the exit, the walls and the hazards are all
+is what replaced the old `exit_x` number from CP3. The exit, the walls and the hazards are all
 just positions in the grid now, so editing the map counts as a data change on its own.
 
 ```
@@ -45,7 +58,7 @@ in code. There's more on how it works in [`docs/cp4-ai.md`](../docs/cp4-ai.md).
 |---|---|
 | `spawn_x`, `spawn_y`, `size` | Where the sentry starts and how big its hitbox is. |
 | `patrol_speed` | Speed along its waypoint route while patrolling. |
-| `chase_speed` | Speed while chasing a body. It's set below `player_speed` (200 vs 240 as shipped) so the chase is something you can outrun rather than a guaranteed catch — see the balancing notes in [`docs/cp5-balance.md`](../docs/cp5-balance.md). |
+| `chase_speed` | Speed while chasing a body. It's set below `player_speed` (200 vs 240 as shipped) so the chase is something you can outrun rather than a guaranteed catch. See the balancing notes in [`docs/cp5-balance.md`](../docs/cp5-balance.md). |
 | `detect_radius` | A body this close switches the sentry from patrol to chase. |
 | `lose_radius` | It only gives up and goes back to patrol once everything is past this bigger radius. The gap between the two radii stops it flickering between states. |
 | `give_up_ticks` | How many ticks in a row with nothing inside `lose_radius` before it goes back to patrolling (90 ticks is 1.5 seconds at 60 fps). |

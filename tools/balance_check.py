@@ -23,7 +23,9 @@ from config import DT
 from room import load_room
 from enemy import Enemy, EnemySpec, EnemyState, update_enemy, overlaps
 
-ROOM = load_room(REPO / "data" / "room01.json")
+# Measure any room:  .venv\Scripts\python tools\balance_check.py [room02.json]
+ROOM_FILE = sys.argv[1] if len(sys.argv) > 1 else "room01.json"
+ROOM = load_room(REPO / "data" / ROOM_FILE)
 
 
 @dataclass
@@ -116,9 +118,10 @@ def sneak_test(detect_radius: float) -> str:
 def takes_report() -> str:
     """Structural minimum: plate 'a' is not latched, so a body must hold it while another
     reaches the exit through door A. That is 1 afterimage + 1 live body = 1 reset minimum."""
-    latched = len(ROOM.latched)
     plates = list(ROOM.plates)
-    need = 0 if latched else 1
+    # Each un-latched plate must be held by a body while another passes its door, and the final run
+    # needs them all open at once, so the structural minimum is one afterimage per un-latched plate.
+    need = len([p for p in plates if p not in ROOM.latched])
     return (f"plates={plates} latched={ROOM.latched or '{}'}  -> "
             f"min afterimages to solve = {need}; "
             f"take_limit={ROOM.take_limit} gives {ROOM.take_limit - need} spare")
@@ -126,6 +129,7 @@ def takes_report() -> str:
 
 if __name__ == "__main__":
     e = ROOM.enemy
+    print(f"=== {ROOM.name} ({ROOM_FILE}) ===")
     print(f"SHIPPED: player_speed={ROOM.player_speed:.0f}  chase_speed={e.chase_speed:.0f}  "
           f"detect_radius={e.detect_radius:.0f}  lose_radius={e.lose_radius:.0f}  take_limit={ROOM.take_limit}")
     print()

@@ -25,8 +25,16 @@ class GameState:
     entities: list[Entity]              # THE collection: every player and afterimage
     tapes: list[list[ActionSet]]        # banked takes, each replayed as one afterimage
     current_tape: list[ActionSet]       # the take being recorded by the live player right now
-    enemy: Enemy | None = None          # CP4: the room's sentry, rebuilt fresh each take
+    enemies: list = field(default_factory=list)   # CP4: the room's sentries, rebuilt fresh each take
     caught: bool = False                # set the tick the current take dies; consumed in main()
+    moved_this_take: bool = False       # has the live player actually moved since this take began?
+    reset_refused_ticks: int = 0        # >0 => show "move first" hint; counted down in main()
+    tick: int = 0                       # ticks elapsed in the current take; drives pulsing hazards
+    started: bool = False               # has the take begun? false => frozen at spawn until the first move
+
+    # campaign progression: the ordered rooms and which one we're on (see room.room_sequence)
+    rooms: list = field(default_factory=list)   # all campaign rooms, preloaded at boot
+    room_i: int = 0                             # index of the current room in `rooms`
 
     # device state for the current take, reset every rebuild
     latched_open: set = field(default_factory=set)   # plate ids whose latched doors have been struck
@@ -34,10 +42,17 @@ class GameState:
     open_cells: set = field(default_factory=set)      # door cells open this tick (for rendering)
 
     @classmethod
-    def new(cls, room: Room) -> "GameState":
-        gs = cls(mode=Mode.PLAYING, room=room, entities=[], tapes=[], current_tape=[])
+    def new(cls, room: Room, rooms: list | None = None, room_i: int = 0) -> "GameState":
+        """Start a game. Pass the full campaign (`rooms`) to enable room-to-room progression;
+        omit it and the game runs the single `room` on its own (restarting on solve)."""
+        gs = cls(mode=Mode.PLAYING, room=room, entities=[], tapes=[], current_tape=[],
+                 rooms=rooms if rooms is not None else [room], room_i=room_i)
         gs._rebuild_entities()
         return gs
+
+    @property
+    def is_last_room(self) -> bool:
+        return self.room_i >= len(self.rooms) - 1
 
     @property
     def player(self) -> Entity:
@@ -67,7 +82,10 @@ class GameState:
         self.entities = [self._spawn(TapeSource(list(tape))) for tape in self.tapes]
         self.entities.append(self._spawn(KeyboardSource()))
         self.current_tape = []
-        self.enemy = Enemy.from_spec(self.room.enemy) if self.room.enemy is not None else None
+        self.moved_this_take = False
+        self.started = False   # the take waits, frozen, until the player's first move (see main.update)
+        self.tick = 0   # restart the pulse clock so every take and every replay sees the same spikes
+        self.enemies = [Enemy.from_spec(spec) for spec in self.room.enemies]
         self.latched_open = set()
         self.pressed = set()
         self.open_cells = set()
@@ -75,26 +93,58 @@ class GameState:
     def reset_take(self) -> bool:
         """The core verb: bank the current take and start a new one alongside its afterimage.
 
-        Returns False and does nothing if the take never actually moved — banking a take with
-        no movement would spawn an afterimage frozen at the spawn point, which is never useful.
-        (The tape records one ActionSet per tick even while idle, so an all-idle tape is still
-        non-empty; checking for real movement, not just a non-empty tape, is what keeps a
-        stand-still reset from leaving a motionless ghost behind.)
+        Returns False (and does nothing) if the live player never actually moved this take; banking
+        a take that went nowhere would spawn an afterimage frozen at spawn, which is never useful.
+        `moved_this_take` is set in the update loop whenever the player's position changes, so this
+        catches both an idle reset (no keys) and holding into a wall (keys, but no motion). The
+        caller (main) shows a hint when this returns False so the reset isn't a silent no-op.
+
+        The whole take is banked as-is, with no leading trim. Every take is recorded from tick 0 of
+        a fresh rebuild, so an untrimmed tape replays on the exact same clock as every other ghost:
+        they all press their plates on the same ticks they did when recorded, which is what keeps a
+        multi-ghost solve in sync. Trimming a different number of idle frames off each tape used to
+        slide the ghosts out of phase, so a ghost could reach a held door before the ghost holding
+        it had pressed its plate and get stopped short -- the ghost-sync desync. The boot case
+        trimming was meant to catch (keystrokes lost before the window took focus) is already handled
+        upstream: main's loop gates the sim on window focus, so no dead window frames get recorded.
         """
-        if not any(a.up or a.down or a.left or a.right for a in self.current_tape):
+        if not self.moved_this_take:
             return False
-        self.tapes.append(self.current_tape)
+        self.tapes.append(list(self.current_tape))   # bank the whole take, aligned to tick 0
         if self.takes_used >= self.room.take_limit:
             self.restart_room()
         else:
             self._rebuild_entities()
         return True
 
+    def fail_take(self) -> None:
+        """A death (hazard or sentry): reset the whole room. Every banked take is cleared and the
+        room starts over from zero, so dying costs you all your afterimages, not just the current
+        run. (A voluntary reset with R, by contrast, keeps your banked takes and adds one.)"""
+        self.restart_room()
+
     def restart_room(self) -> None:
         """Clear every take and start the room over."""
         self.tapes = []
         self.mode = Mode.PLAYING
         self._rebuild_entities()
+
+    def next_room(self) -> bool:
+        """Advance to the next room in the campaign and start it fresh (takes cleared). Returns
+        True if there was a next room; False if this was the last one (the caller decides what a
+        finished campaign does -- here, main() loops back to the first room)."""
+        if self.is_last_room:
+            return False
+        self.room_i += 1
+        self.room = self.rooms[self.room_i]
+        self.restart_room()
+        return True
+
+    def restart_campaign(self) -> None:
+        """Go back to the very first room and start over (used after the last room is solved)."""
+        self.room_i = 0
+        self.room = self.rooms[0]
+        self.restart_room()
 
     def toggle_pause(self) -> None:
         if self.mode == Mode.PLAYING:

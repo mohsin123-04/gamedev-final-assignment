@@ -17,10 +17,27 @@ from room import Room
 
 
 def _overlaps_cell(body, c: int, r: int, ts: int) -> bool:
-    """True if the body's AABB overlaps tile (c, r)."""
+    """True if the body's AABB overlaps tile (c, r). Used for devices you WANT easy to trigger
+    (plates, doors, the exit): any touch counts."""
     return (
         body.x < (c + 1) * ts and body.x + body.w > c * ts and
         body.y < (r + 1) * ts and body.y + body.h > r * ts
+    )
+
+
+# A body may graze this many px into a LETHAL tile before it bites. Without it a 1px clip of a spike
+# tile kills you, which reads as dying "right outside" the trap. The forgiveness only shrinks lethal
+# hitboxes (hazards, pulses, shift-crush), never plates/doors/exit, so it can only make play kinder.
+HAZARD_FORGIVE = 7
+
+
+def _overlaps_cell_lethal(body, c: int, r: int, ts: int) -> bool:
+    """Like _overlaps_cell but against the tile shrunk by HAZARD_FORGIVE on every side, so edge grazes
+    are safe and you only die when you are meaningfully ON the trap tile."""
+    m = HAZARD_FORGIVE
+    return (
+        body.x < (c + 1) * ts - m and body.x + body.w > c * ts + m and
+        body.y < (r + 1) * ts - m and body.y + body.h > r * ts + m
     )
 
 
@@ -68,6 +85,52 @@ def any_at_exit(room: Room, bodies) -> bool:
 
 
 def on_hazard(room: Room, body) -> bool:
-    """True if the body is touching a hazard cell (which ends its take)."""
+    """True if the body is on a static hazard cell (which ends its take). Forgiving hitbox."""
     ts = room.tile_size
-    return any(_overlaps_cell(body, c, r, ts) for (c, r) in room.hazards)
+    return any(_overlaps_cell_lethal(body, c, r, ts) for (c, r) in room.hazards)
+
+
+def pulse_lethal(room: Room, cell: tuple[int, int], tick: int) -> bool:
+    """Is a pulsing-hazard cell up (lethal) at this tick? Pure function of the tick, so a replay
+    sees exactly what the live take saw. The spikes are up for the first `pulse_on` ticks of each
+    `pulse_period`-tick cycle, shifted by the cell's phase offset."""
+    if room.pulse_period <= 0 or cell not in room.pulse_cells:
+        return False
+    off = room.pulse_phase.get(cell, 0)
+    return (tick + off) % room.pulse_period < room.pulse_on
+
+
+def active_pulse_cells(room: Room, tick: int) -> set[tuple[int, int]]:
+    """The pulsing-hazard cells that are up (lethal) this tick."""
+    return {cell for cell in room.pulse_cells if pulse_lethal(room, cell, tick)}
+
+
+def on_pulse(room: Room, body, tick: int) -> bool:
+    """True if the body is on a pulsing-hazard cell that is up (lethal) this tick. Forgiving hitbox."""
+    ts = room.tile_size
+    return any(_overlaps_cell_lethal(body, c, r, ts) for (c, r) in active_pulse_cells(room, tick))
+
+
+def shift_solid(room: Room, cell: tuple[int, int], tick: int) -> bool:
+    """Is a shifting-wall cell solid (blocking) at this tick? Pure function of the tick, like the
+    pulse, so replays are deterministic. The wall is up (solid) for the first `shift_on` ticks of each
+    `shift_period` cycle, shifted by the cell's phase offset; the rest of the cycle it is open floor.
+    Unlike a pulse spike this only BLOCKS movement -- it is never lethal."""
+    if room.shift_period <= 0 or cell not in room.shift_cells:
+        return False
+    off = room.shift_phase.get(cell, 0)
+    return (tick + off) % room.shift_period < room.shift_on
+
+
+def active_shift_cells(room: Room, tick: int) -> set[tuple[int, int]]:
+    """The shifting-wall cells that are up (solid) this tick."""
+    return {cell for cell in room.shift_cells if shift_solid(room, cell, tick)}
+
+
+def crushed_by_shift(room: Room, body, tick: int) -> bool:
+    """True if the body is caught inside a shifting wall that is up (solid) this tick -- a crush.
+    Movement already treats a solid shift cell as a wall, so this only fires when a cell closes while
+    the body is standing on it. Lethal, which both removes the 'embedded in a wall' jank and makes a
+    mistimed shift gate a real trap."""
+    ts = room.tile_size
+    return any(_overlaps_cell_lethal(body, c, r, ts) for (c, r) in active_shift_cells(room, tick))

@@ -11,6 +11,10 @@ structural from the first commit rather than retrofitted later: a **fixed timest
 hidden randomness**, and **input treated as a value, not a device read**. Everything below
 exists to make those properties cheap to keep and expensive to accidentally break.
 
+> **One-page diagram:** [`architecture-diagram.svg`](architecture-diagram.svg) shows the whole
+> picture at a glance — data to state, the fixed-timestep loop, and one update tick's pipeline.
+> Open it in any browser. The sections below are the detail behind it.
+
 ## 1. Entities as data
 
 A `player` and an `afterimage` are **the same type**. They differ in exactly one field: where

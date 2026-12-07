@@ -59,22 +59,29 @@ def step(e: Entity, a: ActionSet, dt: float, speed: float, is_solid: IsSolid, ts
     vx = dx * speed * dt
     vy = dy * speed * dt
 
-    # move on x, then push out of any solid tile we entered
+    # move on x, then stop at any solid tile we moved INTO. We only block entry into a column the body
+    # was not already overlapping: a shifting wall that reappears on top of a body (e.g. it rose while
+    # the body was straddling the cell) must not shove the body out -- that eject was the "reset a
+    # little forward/back" jank. A body meaningfully inside a risen wall is still handled as a crush
+    # (devices.crushed_by_shift); a mere graze just lets the body walk free.
     e.x += vx
     if vx != 0.0:
         rows = _cells(e.y, e.h, ts)
-        hits = [c for c in _cells(e.x, e.w, ts) for r in rows if is_solid(c, r)]
+        was_in = set(_cells(e.x - vx, e.w, ts))              # columns overlapped BEFORE this move
+        hits = [c for c in _cells(e.x, e.w, ts) if c not in was_in for r in rows if is_solid(c, r)]
         if hits:
             if vx > 0:
                 e.x = min(hits) * ts - e.w
             else:
                 e.x = (max(hits) + 1) * ts
 
-    # move on y, then push out of any solid tile we entered
+    # move on y, then stop at any solid tile we moved INTO (same "don't eject from a cell we were
+    # already in" rule, so a reappearing wall never teleports the body on the y axis either).
     e.y += vy
     if vy != 0.0:
         cols = _cells(e.x, e.w, ts)
-        hits = [r for r in _cells(e.y, e.h, ts) for c in cols if is_solid(c, r)]
+        was_in = set(_cells(e.y - vy, e.h, ts))              # rows overlapped BEFORE this move
+        hits = [r for r in _cells(e.y, e.h, ts) if r not in was_in for c in cols if is_solid(c, r)]
         if hits:
             if vy > 0:
                 e.y = min(hits) * ts - e.h

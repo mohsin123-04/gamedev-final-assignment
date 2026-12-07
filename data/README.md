@@ -6,15 +6,29 @@ Tuning and level values that get loaded at runtime instead of being hardcoded. `
 ## The rooms (a campaign)
 
 There is more than one room, and the list of them is data too. `src/room.py` holds `ROOM_FILES`,
-the ordered sequence the game plays through: `room01.json` then `room02.json`. Solve a room and the
+the ordered sequence the game plays through. **Play order is the list order**, not the file
+numbers, so a room can slot anywhere in the campaign without renaming files. Solve a room and the
 game advances to the next; solve the last and it loops back to the first. **Adding a room is a data
-change**: write a `roomNN.json` in the same format and add its name to `ROOM_FILES`.
+change**: write a `roomNN.json` in the same format and add its name to `ROOM_FILES` where you want
+it to appear. The on-screen names carry no numbers; the HUD's "ROOM x/7" is the source of truth for
+order.
 
-- `room01.json`: "Antechamber", the first room.
-- `room02.json`: "The Gauntlet", a deliberately harder variant; the sentry is faster, sees
-  further, and chases *above* player speed (so it can't be outrun), while the take limit stays the
-  same. The difficulty is in routing past it, not in scarcer takes. The evidence is in
-  [`../docs/cp5-balance.md`](../docs/cp5-balance.md).
+The campaign, in play order:
+
+1. `room01.json`: "Antechamber", the first room (the core loop: one plate, one sentry).
+2. `room05.json`: "Crossroads", an open arena: juke a wall-respecting pursuer around cover and
+   static traps while banking two ghosts on two held plates.
+3. `room07.json`: "Lockstep", a top-to-bottom descent timing two shifting-wall bands and two
+   wall-to-wall patrol lines, with a held plate at the bottom and a latched plate (strike once,
+   stays open) up top.
+4. `room02.json`: "The Gauntlet", a deliberately harder variant; the sentries are faster, see
+   further, and chase *above* player speed (so they can't be outrun), while the take limit stays
+   tight. The difficulty is in routing past them. Evidence in
+   [`../docs/cp5-balance.md`](../docs/cp5-balance.md).
+5. `room06.json`: "Tempo", a field of five interlocking pulsing diamond spike-rings with two plates
+   trapped inside them, timed through to the gate and exit.
+6. `room03.json`: "The Labyrinth", a shifting maze with relentless pursuers.
+7. `room04.json`: "The Wringer", the finale: three scattered plates and two relentless pursuers.
 
 ## `room01.json`
 
@@ -47,6 +61,18 @@ a-z  pressure plate    A-Z  door, opened by the plate with the same letter
 
 Plates and doors match up by letter, so plate `a` opens door `A`. Move the `E` tiles, knock out a
 `#` to open a path, or shift the `^` hazards, then run the game again and the room is different.
+
+Two more devices are timed on the take's clock (and so stay deterministic on replay):
+
+- **Pulsing hazards.** A digit `1`-`9` in the grid is a spike tile that cycles safe <-> lethal.
+  A `pulse` block gives the cycle (`period`), how long it is up (`on`), and a per-digit tick
+  `phases` offset so lanes fire out of step. Tempo (`room06.json`) is built on one.
+- **Shifting walls.** A `shift` block lists `cells` as `[col, row, phase]` that cycle open <->
+  solid (`period` / `on`). They block movement when up and crush a body caught inside; they are
+  never in the grid itself. The Labyrinth and Lockstep (`room07.json`) use them as timed gates.
+- **Latched plates.** A plate id listed in the top-level `latched` array opens its door the moment
+  it is first struck and keeps it open for the rest of the take, instead of only while held down.
+  Lockstep uses one.
 
 ### `enemy` (CP4)
 

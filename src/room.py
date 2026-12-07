@@ -24,7 +24,15 @@ DEFAULT_ROOM = DATA_DIR / "room01.json"
 
 # The campaign: the ordered list of room files the game plays through. Adding a room is a data
 # change -- drop a roomNN.json in data/ and list it here; no gameplay code has to change.
-ROOM_FILES = ["room01.json", "room02.json", "room03.json", "room04.json"]
+ROOM_FILES = [
+    "room01.json",   # 1. Antechamber   - the core loop (one plate, one sentry)
+    "room05.json",   # 2. Crossroads    - juke a wall-respecting hunter while banking two ghosts
+    "room07.json",   # 3. Lockstep      - latched plate + shifting-wall bands + wall-to-wall patrols
+    "room02.json",   # 4. The Gauntlet  - series doors + out-of-phase patrols + pulses
+    "room06.json",   # 5. Tempo         - a field of pulsing diamond spike-rings
+    "room03.json",   # 6. The Labyrinth - a shifting maze with relentless pursuers
+    "room04.json",   # 7. The Wringer   - the finale: three plates and two relentless pursuers
+]
 
 
 def room_sequence() -> list[Path]:
@@ -94,6 +102,10 @@ def _load_enemy_spec(e: dict) -> EnemySpec:
         lose_radius=float(e["lose_radius"]),
         give_up_ticks=int(e["give_up_ticks"]),
         waypoints=[(float(p[0]), float(p[1])) for p in e["waypoints"]],
+        pursuer=bool(e.get("pursuer", False)),   # a Warden pathfinds toward the player while chasing
+        start_chasing=bool(e.get("start_chasing", False)),   # begin in CHASE: relentless from frame 1
+        guard=bool(e.get("guard", False)),       # pursuer guards your next objective when it loses sight
+        los_lose=bool(e.get("los_lose", False)),  # pursuer only keeps you in line-of-sight (jukeable)
         # optional sight cone, authored in degrees (full width). Omitted => 360 => omnidirectional,
         # so older rooms are unchanged. Stored as a half-angle in radians for the dot-product test.
         vision_half_angle=math.radians(float(e.get("vision_cone_deg", 360.0)) / 2.0),

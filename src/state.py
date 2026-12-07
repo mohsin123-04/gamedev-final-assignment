@@ -13,6 +13,7 @@ from enum import Enum, auto
 
 
 class Mode(Enum):
+    TITLE = auto()               # start screen; shown on boot, the simulation is frozen until the player begins
     PLAYING = auto()             # performing the current take; recording to current_tape
     PAUSED = auto()              # frozen; the simulation does not advance
     ROOM_SOLVED = auto()         # a body reached the exit; waiting to run the room again
@@ -145,6 +146,17 @@ class GameState:
         self.room_i = 0
         self.room = self.rooms[0]
         self.restart_room()
+
+    def go_to_room(self, i: int) -> bool:
+        """Jump straight to room index `i` (room-navigation arrows), clearing takes and starting it
+        fresh. Returns True if it moved to a different, valid room; False if `i` is out of range or the
+        current room."""
+        if i < 0 or i >= len(self.rooms) or i == self.room_i:
+            return False
+        self.room_i = i
+        self.room = self.rooms[i]
+        self.restart_room()
+        return True
 
     def toggle_pause(self) -> None:
         if self.mode == Mode.PLAYING:

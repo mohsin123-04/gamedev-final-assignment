@@ -36,10 +36,12 @@ If a window opens and you can move with the arrow keys, it's working.
 
 | Key | Action |
 |---|---|
-| Arrow keys / WASD | Move the live player |
+| Arrow keys / WASD | Move the live player (eight directions) |
 | `R` | Reset: bank this take as an afterimage, start a new one |
 | `P` | Pause / resume |
-| `Enter` | On ROOM SOLVED, run the room again |
+| `Enter` | On ROOM SOLVED, advance to the next room |
+| `<` / `>` (bottom-right, click) | Jump between rooms |
+| Any key / click | Begin, from the title screen |
 | `Esc` | Quit |
 
 Any body reaching a green exit tile solves the room, so the trick is to layer afterimages: one of
@@ -60,18 +62,22 @@ ATTRIBUTION.md      AI use and third-party assets
 
 ## Status
 
-Checkpoint 5 (Balancing). This sits on top of the CP2 skeleton: entities are data in one
-collection, there's a `PLAYING` / `PAUSED` / `ROOM_SOLVED` state machine, and the loop keeps a
-fixed timestep with update and render kept separate. What's in so far:
+Final build. This sits on top of the CP2 skeleton: entities are data in one collection, there's a
+`TITLE` / `PLAYING` / `PAUSED` / `ROOM_SOLVED` state machine, and the loop keeps a fixed timestep
+with update and render kept separate. What's in:
 
+- Title screen. The game boots to a start screen (name, one-line pitch, controls); any key or
+  click begins play.
 - Data-driven behaviour. A room is a tile grid plus a few tuning numbers in a data file
   (e.g. [`data/room01.json`](data/room01.json)), read at boot by [`src/room.py`](src/room.py).
   Change a value like `player_speed`, `take_limit` or `enemy.detect_radius`, or edit the level
   `grid`, and the game behaves differently without any code change. See
   [`data/README.md`](data/README.md).
-- Two rooms, as data. The game plays [`data/room01.json`](data/room01.json) then advances into the
-  harder [`data/room02.json`](data/room02.json) ("The Gauntlet"); solve the last room and it loops
-  back. Adding a room is a data change: drop in a `roomNN.json` and list it in `room.ROOM_FILES`.
+- Seven rooms, as data. The campaign runs Antechamber → Crossroads → Lockstep → The Gauntlet →
+  Tempo → The Labyrinth → The Wringer, escalating the one mechanic; solve the last and it loops
+  back. The `<` / `>` arrows (bottom-right) jump between rooms. Adding a room is a data change:
+  drop in a `roomNN.json` and list it in `ROOM_FILES` (play order is the list order, so a new
+  room can slot anywhere without renaming files).
 - Assets loaded at boot. The player texture and the two sound effects load once in
   [`src/assets.py`](src/assets.py) before the loop starts, not when they're first used. See
   [`assets/README.md`](assets/README.md). I made all three myself with

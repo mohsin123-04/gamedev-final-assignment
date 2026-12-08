@@ -13,13 +13,15 @@ from __future__ import annotations
 
 import json
 import math
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from enemy import EnemySpec   # the sentry's tuning is loaded from room data too (CP4)
 
-# data/ sits next to src/, both under the repo root.
-DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+# data/ sits next to src/, both under the repo root (or under sys._MEIPASS in a PyInstaller build).
+_BASE = Path(sys._MEIPASS) if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
+DATA_DIR = _BASE / "data"
 DEFAULT_ROOM = DATA_DIR / "room01.json"
 
 # The campaign: the ordered list of room files the game plays through. Adding a room is a data

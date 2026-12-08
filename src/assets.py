@@ -7,12 +7,15 @@ resident here.
 """
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 import pyray as rl
 
-ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets"
+# In a PyInstaller build, bundled files live under sys._MEIPASS; otherwise assets/ sits next to src/.
+_BASE = Path(sys._MEIPASS) if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
+ASSETS_DIR = _BASE / "assets"
 
 
 @dataclass
